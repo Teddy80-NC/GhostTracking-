@@ -20,3 +20,4 @@ A customized fork of [HunxByts/GhostTrack](https://github.com) for OSINT, networ
 
 ## 🙏 Credits
 * Original OSINT framework created by **HunxByts**.
+* Modified and extended by **Taidor Lam**.
