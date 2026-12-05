@@ -27,14 +27,15 @@ from report_engine import print_console_table, save_report, export_html_to_pdf, 
 
 R, G, Y, B, C, W, M, RESET = "\033[1;31m", "\033[1;32m", "\033[1;33m", "\033[1;34m", "\033[1;36m", "\033[1;37m", "\033[0;90m", "\033[0m"
 
-BANNER = rf"""{C}
-   ________               __  ______                __   _            
-  / ____/ /_  ____  _____/ /_/_  __/________ ______/ /__(_)___  ____ _
- / / __/ __ \/ __ \/ ___/ __/ / / / ___/ __ `/ ___/ //_/ / __ \/ __ `/
-/ /_/ / / / / /_/ (__  ) /_  / / / /  / /_/ / /__/ ,< / / / / / /_/ / 
-\____/_/ /_/\____/____/\__/ /_/ /_/   \__,_/\___/_/|_/_/_/ /_/\__, /  
-                                                             /____/   
-{W}  OSINT & Network Reconnaissance Suite | Original: HunxByts | Extended: Taidor Lam{RESET}
+BANNER = rf"""{G}
+    ______ __                 __  ______                __    _             
+   / ____// /_   ____   _____/ /_/_  __/_____ ____ _ ____/ /__ (_)____   ____ _
+  / / __ / __ \ / __ \ / ___/ __/ / /  / ___// __ `// ___/ //_// // __ \ / __ `/
+ / /_/ // / / // /_/ /(__  )/ /_  / /  / /   / /_/ // /__/ ,<  / // / / // /_/ / 
+ \____//_/ /_/ \____//____/ \__/ /_/  /_/    \__,_/ \___/_/|_|/_//_/ /_/ \__, /  
+                                                                        /____/   
+             {W}[ + ]  C O D E   B Y   T A I D O R   L A M  [ + ]{RESET}
+             {G}OSINT & Recon Suite | Original Framework by HunxByts{RESET}
 """
 
 def clear_screen():
@@ -594,7 +595,7 @@ def main():
         for k, (label, _) in menu.items():
             print(f"  {C}[{k:>2}]{RESET} {label}")
         print(f"  {R}[ 0]{RESET} Exit\n")
-        ch = input(f"{C}GhostTracking > {RESET}").strip()
+        ch = input(f"{C}@Ghost~# {RESET}").strip()
         if ch == "0":
             print(f"{G}[+] Exiting GhostTracking-.{RESET}")
             break
