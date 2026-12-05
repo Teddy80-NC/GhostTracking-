@@ -419,6 +419,10 @@ def module_nmap_mapper():
         print(f"{R}[!] Nmap execution error: {e}{RESET}")
 
     cols = ["Host", "Port", "State", "Service", "Version / Banner"]
+    if not rows and proc.stderr.strip():
+        print(f"{Y}[!] Nmap note: {proc.stderr.strip().splitlines()[0]}{RESET}")
+    elif not rows and "0 hosts up" in proc.stdout:
+        print(f"{Y}[!] Target blocked ping discovery (0 hosts up). Re-run with Profile [8] (-Pn).{RESET}")
     print_console_table(f"Nmap Audit [{label}]: {target}", cols, rows)
     save_report("nmap_service_map", f"Nmap Audit ({label})", target, cols, rows)
 
