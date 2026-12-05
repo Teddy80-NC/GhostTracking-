@@ -43,7 +43,6 @@ jobs:
           pyinstaller --onefile --clean --name GhostTR \
             --hidden-import=report_engine \
             --hidden-import=username_osint \
-            --hidden-import=banner_ui \
             --hidden-import=phonenumbers \
             --hidden-import=requests \
             --collect-data=phonenumbers \
