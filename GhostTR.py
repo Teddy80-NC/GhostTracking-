@@ -250,26 +250,28 @@ def _web_search_and_grep(username):
     return hits
 
 def module_username_tracker():
-    username = input(f"\n{C}[?] Enter target username: {RESET}").strip()
-    if not username:
+    from username_osint import sweep_direct_platforms, search_similar_and_full_names
+    query = input(f"\n{C}[?] Enter target username or full name keyword: {RESET}").strip()
+    if not query:
         return
-    print(f"{B}[*] Sweeping {len(PLATFORMS)} direct platforms & grepping web search for '{username}'...{RESET}")
-    rows = []
-    with ThreadPoolExecutor(max_workers=10) as pool:
-        handle_slug = re.sub(r'\s+', '', username.lower())
-        futures = [pool.submit(_check_platform, n, t, handle_slug) for n, t in PLATFORMS.items()]
-        for fut in as_completed(futures):
-            rows.append(fut.result())
+    print(f"{B}[*] Table 1: Sweeping 24 platforms for exact handle matches...{RESET}")
+    direct_rows = sweep_direct_platforms(query)
+    direct_cols = ["Platform", "Handle", "Status", "Latency", "Profile URL"]
+    print_console_table(f"Direct Platform Hits: {query}", direct_cols, direct_rows)
 
-    rows.sort(key=lambda r: (0 if "FOUND" in r["Status"] else 1, r["Source"]))
+    print(f"{B}[*] Table 2: Searching web & directories for similar handles and full names...{RESET}")
+    similar_rows = search_similar_and_full_names(query)
+    similar_cols = ["Possible Handle", "Full Name", "Source", "Profile / Source URL"]
+    print_console_table(f"Similar Possible Names & Full Names: {query}", similar_cols, similar_rows)
 
-    # Run open-web search & regex grep for similar handles
-    web_hits = _web_search_and_grep(username)
-    rows.extend(web_hits)
-
-    cols = ["Type", "Source", "Matched Handle", "Status", "URL / Context"]
-    print_console_table(f"Username & Similar Handle OSINT: {username}", cols, rows)
-    save_report("username_tracker", "Username & Similar Handle Web OSINT", username, cols, rows)
+    save_report(
+        "username_tracker",
+        "Direct Platform Hits",
+        query,
+        direct_cols,
+        direct_rows,
+        extra_sections=[{"title": "Similar Possible Names & Full Names (Web Search)", "columns": similar_cols, "rows": similar_rows}],
+    )
 
 def module_wifi_scanner():
     if not shutil.which("nmcli"):
@@ -489,7 +491,8 @@ def module_report_monitor():
             m = _re.search(r'<script id="report-data" type="application/json">(.*?)</script>', content, _re.S)
             if m:
                 d = json.loads(m.group(1))
-                print_console_table(d.get("metadata", {}).get("module", "Report"), d.get("columns", []), d.get("results", []))
+                for sec in d.get("sections", [{"title": d.get("metadata", {}).get("module", "Report"), "columns": d.get("columns", []), "rows": d.get("results", [])}]):
+                    print_console_table(sec["title"], sec["columns"], sec["rows"])
             else:
                 print(f"{Y}[!] Legacy HTML report (open in browser via Option 1 to view).{RESET}")
 
