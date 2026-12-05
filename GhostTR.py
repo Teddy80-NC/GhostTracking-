@@ -65,7 +65,24 @@ def module_ip_tracker():
     try:
         data = requests.get(f"http://ip-api.com/" + "json" + f"/{resolved_ip}", timeout=10).json()
         if data.get("status") != "success":
-            print(f"{R}[!] API Error: {data.get('message', 'Unknown error')}{RESET}")
+            msg = data.get("message", "Unknown error")
+            if msg == "private range":
+                try:
+                    rev_host = socket.gethostbyaddr(ip_addr)[0]
+                except Exception:
+                    rev_host = "N/A"
+                rows = [
+                    {"Field": "Query Target", "Value": target},
+                    {"Field": "Resolved IP", "Value": ip_addr},
+                    {"Field": "Network Scope", "Value": "Private / RFC-1918 Lab Range"},
+                    {"Field": "Reverse Hostname", "Value": rev_host},
+                    {"Field": "Public ASN / Geo", "Value": "N/A (Internal / Non-Routable Subnet)"},
+                ]
+                cols = ["Field", "Value"]
+                print_console_table(f"Local Network Target Profile: {target}", cols, rows)
+                save_report("ip_tracker", "IP & Domain Tracker (Local Subnet)", target, cols, rows)
+            else:
+                print(f"{R}[!] API Error: {msg}{RESET}")
             return
         lat, lon = data.get("lat"), data.get("lon")
         maps_url = f"https://https://google.com/{lat},{lon}" if lat and lon else "N/A"
