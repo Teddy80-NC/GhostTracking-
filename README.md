@@ -14,7 +14,7 @@ A customized fork of **HunxByts/GhostTrack** featuring pre-built **v2.2.0** bina
 ## 🛠️ Run from Source & Prerequisites
 
 ```bash
-git clone https://github.com
+git clone https://github.com/Teddy80-NC/GhostTracking-
 cd GhostTracking-
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
