@@ -364,7 +364,7 @@ def module_nmap_mapper():
     target = input(f"\n{C}[?] Enter target IP, hostname, or CIDR: {RESET}").strip()
     if not target:
         return
-    if not _confirm_authorized_scan(target):
+    if not confirm_authorization(target):
         print(f"{Y}[!] Scan aborted.{RESET}")
         return
 
