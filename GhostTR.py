@@ -1,0 +1,531 @@
+#!/usr/bin/env python3
+import re
+import os
+import sys
+import json
+import time
+import socket
+import shutil
+import subprocess
+import webbrowser
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+try:
+    import requests
+except ImportError:
+    print("\033[1;31m[!] Missing dependency: requests. Run: ./venv/bin/pip install requests\033[0m")
+    sys.exit(1)
+
+try:
+    import phonenumbers
+    from phonenumbers import geocoder, carrier, timezone
+except ImportError:
+    phonenumbers = None
+
+from report_engine import print_console_table, save_report, export_html_to_pdf, REPORTS_DIR
+
+R, G, Y, B, C, W, M, RESET = "\033[1;31m", "\033[1;32m", "\033[1;33m", "\033[1;34m", "\033[1;36m", "\033[1;37m", "\033[0;90m", "\033[0m"
+
+BANNER = rf"""{C}
+   ________               __  ______                __   _            
+  / ____/ /_  ____  _____/ /_/_  __/________ ______/ /__(_)___  ____ _
+ / / __/ __ \/ __ \/ ___/ __/ / / / ___/ __ `/ ___/ //_/ / __ \/ __ `/
+/ /_/ / / / / /_/ (__  ) /_  / / / /  / /_/ / /__/ ,< / / / / / /_/ / 
+\____/_/ /_/\____/____/\__/ /_/ /_/   \__,_/\___/_/|_/_/_/ /_/\__, /  
+                                                             /____/   
+{W}  OSINT & Network Reconnaissance Suite | Original: HunxByts | Extended: Taidor Lam{RESET}
+"""
+
+def clear_screen():
+    os.system("cls" if os.name == "nt" else "clear")
+
+def pause():
+    input(f"\n{M}Press [Enter] to return to the main menu...{RESET}")
+
+def confirm_authorization(target):
+    print(f"{Y}[!] Active network probing should only be performed on systems you own or have explicit written permission to audit.{RESET}")
+    return input(f"{W}Confirm authorization to scan '{target}'? (y/N): {RESET}").strip().lower() in ("y", "yes")
+
+def module_ip_tracker():
+    target = input(f"\n{C}[?] Enter target IP address or domain: {RESET}").strip()
+    if not target:
+        return
+    try:
+        resolved_ip = socket.gethostbyname(target)
+    except socket.gaierror as e:
+        print(f"{R}[!] Could not resolve target '{target}': {e}{RESET}")
+        return
+    try:
+        ptr_record = socket.gethostbyaddr(resolved_ip)[0]
+    except Exception:
+        ptr_record = "N/A"
+    print(f"{B}[*] Querying geolocation & ASN telemetry for {resolved_ip}...{RESET}")
+    try:
+        data = requests.get(f"http://ip-api.com/" + "json" + f"/{resolved_ip}", timeout=10).json()
+        if data.get("status") != "success":
+            print(f"{R}[!] API Error: {data.get('message', 'Unknown error')}{RESET}")
+            return
+        lat, lon = data.get("lat"), data.get("lon")
+        maps_url = f"https://https://google.com/{lat},{lon}" if lat and lon else "N/A"
+        fields = [
+            ("Input Target", target), ("Resolved IP", resolved_ip), ("Reverse DNS (PTR)", ptr_record),
+            ("Country", f"{data.get('country')} ({data.get('countryCode')})"),
+            ("Region / City", f"{data.get('regionName')} / {data.get('city')}"),
+            ("ZIP / Postal", data.get("zip") or "N/A"), ("Coordinates", f"{lat}, {lon}"),
+            ("Google Maps", maps_url), ("Timezone", data.get("timezone") or "N/A"),
+            ("ISP", data.get("isp") or "N/A"), ("Organization", data.get("org") or "N/A"),
+            ("AS Number/Name", data.get("as") or "N/A"),
+            ("Mobile / Proxy / Hosting", f"{data.get('mobile')} / {data.get('proxy')} / {data.get('hosting')}"),
+        ]
+        rows = [{"Attribute": k, "Value": str(v)} for k, v in fields]
+    except Exception as e:
+        print(f"{R}[!] Request failed: {e}{RESET}")
+        return
+    print_console_table(f"IP Telemetry: {target}", ["Attribute", "Value"], rows)
+    save_report("ip_tracker", "IP & Domain Geolocation Tracker", target, ["Attribute", "Value"], rows)
+
+def module_my_ip():
+    print(f"\n{B}[*] Gathering local network interfaces and public IP telemetry...{RESET}")
+    hostname = socket.gethostname()
+    rows = [{"Source": "System", "Interface / Field": "Hostname", "Details": hostname}]
+    if shutil.which("ip"):
+        try:
+            out = subprocess.check_output(["ip", "-brief", "addr"], text=True, stderr=subprocess.DEVNULL)
+            for line in out.strip().splitlines():
+                parts = line.split()
+                if len(parts) >= 2:
+                    rows.append({"Source": "Local Interface", "Interface / Field": f"{parts[0]} ({parts[1]})", "Details": ", ".join(parts[2:]) or "No IP"})
+        except Exception:
+            pass
+        try:
+            route_out = subprocess.check_output(["ip", "route", "show", "default"], text=True, stderr=subprocess.DEVNULL).strip()
+            if route_out:
+                rows.append({"Source": "Routing", "Interface / Field": "Default Gateway", "Details": route_out})
+        except Exception:
+            pass
+    try:
+        pub = requests.get("http://ip-api.com/" + "json" + "/", timeout=8).json()
+        if pub.get("status") == "success":
+            rows.append({"Source": "Public WAN", "Interface / Field": "Public IPv4", "Details": pub.get("query", "N/A")})
+            rows.append({"Source": "Public WAN", "Interface / Field": "ISP / ASN", "Details": f"{pub.get('isp')} ({pub.get('as')})"})
+            rows.append({"Source": "Public WAN", "Interface / Field": "Location", "Details": f"{pub.get('city')}, {pub.get('regionName')}, {pub.get('country')}"})
+    except Exception as e:
+        rows.append({"Source": "Public WAN", "Interface / Field": "Status", "Details": f"Lookup failed: {e}"})
+    print_console_table("Local & Public Network Profile", ["Source", "Interface / Field", "Details"], rows)
+    save_report("local_network_profile", "Local & Public IP Profile", hostname, ["Source", "Interface / Field", "Details"], rows)
+
+def module_phone_tracker():
+    if phonenumbers is None:
+        print(f"{R}[!] Missing dependency: phonenumbers. Run: ./venv/bin/pip install phonenumbers{RESET}")
+        return
+    raw_num = input(f"\n{C}[?] Enter phone number with country code (e.g., +972501234567): {RESET}").strip()
+    if not raw_num:
+        return
+    try:
+        parsed = phonenumbers.parse(raw_num, None)
+    except Exception as e:
+        print(f"{R}[!] Invalid phone format: {e}{RESET}")
+        return
+    num_type_map = {0: "Fixed Line", 1: "Mobile", 2: "Fixed or Mobile", 3: "Toll Free", 4: "Premium Rate", 5: "Shared Cost", 6: "VoIP", 7: "Personal", 8: "Pager", 9: "UAN", 10: "Voicemail"}
+    rows = [
+        {"Attribute": "Input Number", "Value": raw_num},
+        {"Attribute": "International", "Value": phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.INTERNATIONAL)},
+        {"Attribute": "E.164 Format", "Value": phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)},
+        {"Attribute": "Valid Number", "Value": str(phonenumbers.is_valid_number(parsed))},
+        {"Attribute": "Region Code", "Value": f"{phonenumbers.region_code_for_number(parsed) or 'Unknown'} (+{parsed.country_code})"},
+        {"Attribute": "Location", "Value": geocoder.description_for_number(parsed, "en") or "Unknown"},
+        {"Attribute": "Carrier", "Value": carrier.name_for_number(parsed, "en") or "Unknown"},
+        {"Attribute": "Line Type", "Value": num_type_map.get(phonenumbers.number_type(parsed), "Unknown")},
+        {"Attribute": "Timezones", "Value": ", ".join(timezone.time_zones_for_number(parsed)) or "Unknown"},
+    ]
+    print_console_table(f"Phone OSINT: {raw_num}", ["Attribute", "Value"], rows)
+    save_report("phone_tracker", "Phone Number Metadata Lookup", raw_num, ["Attribute", "Value"], rows)
+
+import urllib.parse
+
+PLATFORMS = {
+    "Facebook": "https://www.facebook.com/{}",
+    "Instagram": "https://www.instagram.com/{}/",
+    "X (Twitter)": "https://x.com/{}",
+    "TikTok": "https://www.tiktok.com/@{}",
+    "YouTube": "https://www.youtube.com/@{}",
+    "Threads": "https://www.threads.net/@{}",
+    "GitHub": "https://github.com/{}",
+    "GitLab": "https://gitlab.com/{}",
+    "Reddit": "https://www.reddit.com/user/{}",
+    "Pinterest": "https://www.pinterest.com/{}/",
+    "Twitch": "https://www.twitch.tv/{}",
+    "Snapchat": "https://www.snapchat.com/add/{}",
+    "Telegram": "https://t.me/{}",
+    "Medium": "https://medium.com/@{}",
+    "Dev.to": "https://dev.to/{}",
+    "Steam": "https://steamcommunity.com/id/{}",
+    "SoundCloud": "https://soundcloud.com/{}",
+    "Linktree": "https://linktr.ee/{}",
+    "Behance": "https://www.behance.net/{}",
+    "Dribbble": "https://dribbble.com/{}",
+    "Flickr": "https://www.flickr.com/people/{}",
+    "Vimeo": "https://vimeo.com/{}",
+    "Patreon": "https://www.patreon.com/{}",
+    "Keybase": "https://keybase.io/{}",
+}
+
+def _check_platform(platform, url_template, username):
+    url = url_template.format(username)
+    start = time.time()
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) GhostTracking/2.0"}, timeout=7, allow_redirects=True)
+        latency = f"{int((time.time() - start) * 1000)} ms"
+        if resp.status_code == 200:
+            status = "FOUND (200)"
+        elif resp.status_code == 404:
+            status = "Not Found (404)"
+        else:
+            status = f"HTTP {resp.status_code}"
+        return {"Type": "Direct Profile", "Source": platform, "Matched Handle": username, "Status": status, "URL / Context": url}
+    except Exception:
+        return {"Type": "Direct Profile", "Source": platform, "Matched Handle": username, "Status": "Timeout / Error", "URL / Context": url}
+
+def _web_search_and_grep(username):
+    """Searches open web + Facebook/social indexes and greps similar handles/URLs."""
+    hits = []
+    seen_urls = set()
+    seen_handles = set()
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36"}
+
+    queries = [
+        ("Open Web Search", f'"{username}"'),
+        ("Facebook Index", f'site:facebook.com "{username}"'),
+        ("Social Graph Index", f'(site:instagram.com OR site:linkedin.com OR site:x.com OR site:tiktok.com) "{username}"'),
+    ]
+
+    for label, q_str in queries:
+        safe_q = urllib.parse.quote_plus(q_str)
+        search_url = "https://html.duckduckgo.com/html/?q=" + safe_q
+        try:
+            resp = requests.get(search_url, headers=headers, timeout=10)
+            html_text = resp.text
+
+            link_pattern = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+            for raw_href, raw_title in link_pattern.findall(html_text):
+                clean_title = re.sub(r"<[^>]+>", "", raw_title).strip()
+                if "uddg=" in raw_href:
+                    parsed_qs = urllib.parse.parse_qs(urllib.parse.urlparse(raw_href).query)
+                    clean_url = parsed_qs.get("uddg", [raw_href])[0]
+                else:
+                    clean_url = raw_href
+
+                if clean_url.startswith("http") and clean_url not in seen_urls:
+                    seen_urls.add(clean_url)
+                    hits.append({
+                        "Type": label,
+                        "Source": urllib.parse.urlparse(clean_url).netloc,
+                        "Matched Handle": username,
+                        "Status": clean_title[:55] or "Linked URL",
+                        "URL / Context": clean_url,
+                    })
+
+            escaped = re.escape(re.sub(r"\s+", "", username))
+            sim_pattern = re.compile(rf"(?:@|/)([A-Za-z0-9_.-]{0,12}{escaped}[A-Za-z0-9_.-]{0,12})", re.I)
+            for match in sim_pattern.findall(html_text):
+                handle = match.strip(".-/")
+                if handle.lower() != username.lower() and len(handle) >= len(escaped) and handle.lower() not in seen_handles:
+                    seen_handles.add(handle.lower())
+                    hits.append({
+                        "Type": "Similar Handle (Grep)",
+                        "Source": label,
+                        "Matched Handle": handle,
+                        "Status": "Variant Match",
+                        "URL / Context": f"Similar handle variant of '{username}' found in {label}",
+                    })
+        except Exception as e:
+            hits.append({
+                "Type": label,
+                "Source": "Search Engine",
+                "Matched Handle": username,
+                "Status": f"Query error: {e}",
+                "URL / Context": "-",
+            })
+    return hits
+
+def module_username_tracker():
+    username = input(f"\n{C}[?] Enter target username: {RESET}").strip()
+    if not username:
+        return
+    print(f"{B}[*] Sweeping {len(PLATFORMS)} direct platforms & grepping web search for '{username}'...{RESET}")
+    rows = []
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        handle_slug = re.sub(r'\s+', '', username.lower())
+        futures = [pool.submit(_check_platform, n, t, handle_slug) for n, t in PLATFORMS.items()]
+        for fut in as_completed(futures):
+            rows.append(fut.result())
+
+    rows.sort(key=lambda r: (0 if "FOUND" in r["Status"] else 1, r["Source"]))
+
+    # Run open-web search & regex grep for similar handles
+    web_hits = _web_search_and_grep(username)
+    rows.extend(web_hits)
+
+    cols = ["Type", "Source", "Matched Handle", "Status", "URL / Context"]
+    print_console_table(f"Username & Similar Handle OSINT: {username}", cols, rows)
+    save_report("username_tracker", "Username & Similar Handle Web OSINT", username, cols, rows)
+
+def module_wifi_scanner():
+    if not shutil.which("nmcli"):
+        print(f"{R}[!] 'nmcli' not found.{RESET}")
+        return
+    print(f"\n{B}[*] Scanning nearby Wi-Fi access points...{RESET}")
+    try:
+        subprocess.run(["nmcli", "device", "wifi", "rescan"], stderr=subprocess.DEVNULL, timeout=8)
+        out = subprocess.check_output(["nmcli", "-t", "-f", "SSID,BSSID,CHAN,FREQ,SIGNAL,SECURITY", "device", "wifi", "list"], text=True, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        print(f"{R}[!] Wi-Fi scan failed: {e}{RESET}")
+        return
+    rows = []
+    for line in out.strip().splitlines():
+        parts = [p.replace("__COLON__", ":") for p in line.replace("\\:", "__COLON__").split(":")]
+        if len(parts) >= 6:
+            rows.append({"SSID": parts[0] or "<Hidden>", "BSSID": parts[1], "Channel": parts[2], "Frequency": parts[3], "Signal": f"{parts[4]}%", "Security": parts[5] or "Open"})
+    cols = ["SSID", "BSSID", "Channel", "Frequency", "Signal", "Security"]
+    print_console_table("Nearby Wi-Fi Access Points", cols, rows)
+    save_report("wifi_scanner", "802.11 Wireless Access Point Audit", "Local WLAN", cols, rows)
+
+def module_bluetooth_scanner():
+    if not shutil.which("bluetoothctl"):
+        print(f"{R}[!] 'bluetoothctl' not found.{RESET}")
+        return
+    print(f"\n{B}[*] Probing nearby Bluetooth devices (8s)...{RESET}")
+    try:
+        subprocess.run(["bluetoothctl", "--timeout", "8", "scan", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(["bluetoothctl", "devices"], text=True, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        print(f"{R}[!] Bluetooth scan failed: {e}{RESET}")
+        return
+    rows = []
+    for line in out.strip().splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) >= 3 and parts[0] == "Device":
+            mac, name, paired, rssi = parts[1], parts[2], "Unknown", "N/A"
+            try:
+                info = subprocess.check_output(["bluetoothctl", "info", mac], text=True, stderr=subprocess.DEVNULL)
+                for iline in info.splitlines():
+                    iline = iline.strip()
+                    if iline.startswith("Paired:"): paired = iline.split(":", 1)[1].strip()
+                    elif iline.startswith("RSSI:"): rssi = iline.split(":", 1)[1].strip()
+            except Exception:
+                pass
+            rows.append({"MAC Address": mac, "Device Name": name, "Paired": paired, "RSSI": rssi})
+    cols = ["MAC Address", "Device Name", "Paired", "RSSI"]
+    print_console_table("Discovered Bluetooth Devices", cols, rows)
+    save_report("bluetooth_scanner", "Bluetooth Device Discovery", "Local HCI", cols, rows)
+
+def module_lan_scanner():
+    if not shutil.which("nmap"):
+        print(f"{R}[!] 'nmap' not installed.{RESET}")
+        return
+    subnet = input(f"\n{C}[?] Enter local subnet CIDR (e.g., 192.168.1.0/24): {RESET}").strip()
+    if not subnet or not confirm_authorization(subnet):
+        return
+    print(f"{B}[*] Running host discovery sweep on {subnet}...{RESET}")
+    try:
+        xml_out = subprocess.check_output(["nmap", "-sn", "-oX", "-", subnet], text=True, stderr=subprocess.DEVNULL)
+        root = ET.fromstring(xml_out)
+    except Exception as e:
+        print(f"{R}[!] Nmap sweep failed: {e}{RESET}")
+        return
+    rows = []
+    for host in root.findall("host"):
+        st = host.find("status")
+        if st is not None and st.attrib.get("state") != "up":
+            continue
+        ip_addr, mac_addr, vendor, hostname = "N/A", "N/A", "Unknown", "N/A"
+        for addr in host.findall("address"):
+            if addr.attrib.get("addrtype") == "ipv4": ip_addr = addr.attrib.get("addr", "N/A")
+            elif addr.attrib.get("addrtype") == "mac":
+                mac_addr = addr.attrib.get("addr", "N/A")
+                vendor = addr.attrib.get("vendor", "Unknown")
+        hns = host.find("hostnames")
+        if hns is not None and hns.find("hostname") is not None:
+            hostname = hns.find("hostname").attrib.get("name", "N/A")
+        rows.append({"IP Address": ip_addr, "Hostname": hostname, "MAC Address": mac_addr, "Vendor": vendor})
+    cols = ["IP Address", "Hostname", "MAC Address", "Vendor"]
+    print_console_table(f"Active LAN Hosts ({subnet})", cols, rows)
+    save_report("lan_host_discovery", "Local Network Host Discovery", subnet, cols, rows)
+
+def module_nmap_mapper():
+    if not shutil.which("nmap"):
+        print(f"{R}[!] 'nmap' not installed.{RESET}")
+        return
+    target = input(f"\n{C}[?] Enter target IP, hostname, or CIDR: {RESET}").strip()
+    if not target or not confirm_authorization(target):
+        return
+    print(f"  {C}[1]{RESET} Fast Top-100 Ports (-F)\n  {C}[2]{RESET} Service Enumeration (-sV --top-ports 100)\n  {C}[3]{RESET} Full 1000-Port TCP Audit (-sT -sV)")
+    choice = input(f"{C}[?] Profile [1-3]: {RESET}").strip()
+    if choice == "2": cmd, pname = ["nmap", "-sV", "--top-ports", "100", "-oX", "-", target], "Service Enumeration"
+    elif choice == "3": cmd, pname = ["nmap", "-sT", "-sV", "-oX", "-", target], "Full TCP Audit"
+    else: cmd, pname = ["nmap", "-F", "-oX", "-", target], "Fast Top-100 Discovery"
+    print(f"{B}[*] Executing Nmap ({pname}) on {target}...{RESET}")
+    try:
+        root = ET.fromstring(subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL))
+    except Exception as e:
+        print(f"{R}[!] Nmap failed: {e}{RESET}")
+        return
+    rows = []
+    for host in root.findall("host"):
+        ip_addr = host.find("address").attrib.get("addr", target) if host.find("address") is not None else target
+        ports = host.find("ports")
+        if ports is None: continue
+        for port in ports.findall("port"):
+            st = port.find("state")
+            if st is None or st.attrib.get("state") != "open": continue
+            svc = port.find("service")
+            sname = svc.attrib.get("name", "unknown") if svc is not None else "unknown"
+            banner = f"{svc.attrib.get('product', '')} {svc.attrib.get('version', '')}".strip() if svc is not None else ""
+            rows.append({"Host": ip_addr, "Port": f"{port.attrib.get('portid')}/{port.attrib.get('protocol')}", "State": "open", "Service": sname, "Version / Banner": banner or "N/A"})
+    cols = ["Host", "Port", "State", "Service", "Version / Banner"]
+    print_console_table(f"Nmap Results: {target}", cols, rows)
+    save_report("nmap_service_map", f"Nmap {pname}", target, cols, rows)
+
+def module_dns_recon():
+    if not shutil.which("dig"):
+        print(f"{R}[!] 'dig' not found. Run: sudo apt install dnsutils{RESET}")
+        return
+    domain = input(f"\n{C}[?] Enter target domain (e.g., example.com): {RESET}").strip()
+    if not domain:
+        return
+    rows = []
+    print(f"{B}[*] Querying DNS records & DMARC for {domain}...{RESET}")
+    for rtype in ["A", "AAAA", "MX", "NS", "TXT", "CNAME", "SOA"]:
+        try:
+            out = subprocess.check_output(["dig", "+short", domain, rtype], text=True, stderr=subprocess.DEVNULL).strip()
+            for line in out.splitlines():
+                if line.strip(): rows.append({"Record Type": rtype, "Query": domain, "Value": line.strip()})
+        except Exception:
+            pass
+    try:
+        out = subprocess.check_output(["dig", "+short", f"_dmarc.{domain}", "TXT"], text=True, stderr=subprocess.DEVNULL).strip()
+        for line in out.splitlines():
+            if line.strip(): rows.append({"Record Type": "DMARC (TXT)", "Query": f"_dmarc.{domain}", "Value": line.strip()})
+    except Exception:
+        pass
+    cols = ["Record Type", "Query", "Value"]
+    print_console_table(f"DNS Reconnaissance: {domain}", cols, rows)
+    save_report("dns_recon", "DNS & Email Security Record Audit", domain, cols, rows)
+
+def module_web_audit():
+    target = input(f"\n{C}[?] Enter target URL (e.g., https://example.com): {RESET}").strip()
+    if not target:
+        return
+    if not target.startswith(("http://", "https://")):
+        target = "https://" + target
+    if not confirm_authorization(target):
+        return
+    print(f"{B}[*] Inspecting HTTP security headers for {target}...{RESET}")
+    rows = []
+    try:
+        resp = requests.get(target, timeout=10, allow_redirects=True, headers={"User-Agent": "GhostTracking-Auditor/2.0"})
+        rows.append({"Category": "HTTP Status", "Header / Check": "Final URL & Code", "Value": f"{resp.status_code} ({resp.url})"})
+        rows.append({"Category": "Server Fingerprint", "Header / Check": "Server", "Value": resp.headers.get("Server", "Not Disclosed")})
+        rows.append({"Category": "Server Fingerprint", "Header / Check": "X-Powered-By", "Value": resp.headers.get("X-Powered-By", "Not Disclosed")})
+        for sh in ["Strict-Transport-Security", "Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy"]:
+            rows.append({"Category": "Security Header", "Header / Check": sh, "Value": resp.headers.get(sh) or "MISSING (Recommended)"})
+    except Exception as e:
+        print(f"{R}[!] HTTP inspection failed: {e}{RESET}")
+        return
+    cols = ["Category", "Header / Check", "Value"]
+    print_console_table(f"Web Infrastructure Audit: {target}", cols, rows)
+    save_report("web_header_audit", "Web Infrastructure & Security Header Audit", target, cols, rows)
+
+def module_report_monitor():
+    import re as _re
+    while True:
+        os.makedirs(REPORTS_DIR, exist_ok=True)
+        html_files = sorted([f for f in os.listdir(REPORTS_DIR) if f.endswith(".html")], reverse=True)
+        print(f"\n{C}=== Saved Reconnaissance Reports ({REPORTS_DIR}) ==={RESET}")
+        if not html_files:
+            print(f"{Y}[!] No HTML reports generated yet.{RESET}")
+            return
+        for idx, hf in enumerate(html_files[:15], 1):
+            print(f"  {C}[{idx:>2}]{RESET} {hf}")
+        print(f"  {C}[ 0]{RESET} Return to Main Menu")
+
+        choice = input(f"\n{C}[?] Select report number (or 0): {RESET}").strip()
+        if choice == "0" or not choice:
+            return
+        if not choice.isdigit() or not (1 <= int(choice) <= len(html_files[:15])):
+            continue
+
+        selected_file = html_files[int(choice) - 1]
+        html_path = os.path.join(REPORTS_DIR, selected_file)
+        base_name = os.path.splitext(selected_file)[0]
+
+        print(f"\n{W}Selected: {selected_file}{RESET}")
+        print(f"  {C}[1]{RESET} Open HTML Report in Browser")
+        print(f"  {C}[2]{RESET} Save / Export as PDF to Local PC")
+        print(f"  {C}[3]{RESET} Print Report Table in Terminal")
+        act = input(f"{C}[?] Choose action [1-3]: {RESET}").strip()
+
+        if act == "1":
+            print(f"{G}[+] Opening {html_path} in browser...{RESET}")
+            webbrowser.open(f"file://{html_path}")
+        elif act == "2":
+            default_pdf = os.path.join(os.path.expanduser("~/Desktop"), f"{base_name}.pdf")
+            if not os.path.isdir(os.path.expanduser("~/Desktop")):
+                default_pdf = os.path.join(REPORTS_DIR, f"{base_name}.pdf")
+            custom_dest = input(f"{C}[?] Save PDF path [Enter for {default_pdf}]: {RESET}").strip()
+            target_pdf = os.path.expanduser(custom_dest) if custom_dest else default_pdf
+            if not os.path.isdir(target_pdf) and not target_pdf.lower().endswith(".pdf"): target_pdf += ".pdf"
+            if os.path.isdir(target_pdf):
+                target_pdf = os.path.join(target_pdf, f"{base_name}.pdf")
+            try:
+                out_pdf = export_html_to_pdf(html_path, target_pdf)
+                print(f"{G}[+] PDF successfully saved to:{RESET} {out_pdf}")
+            except Exception as e:
+                print(f"{R}[!] PDF export failed: {e}{RESET}")
+        elif act == "3":
+            with open(html_path, "r", encoding="utf-8") as f:
+                content = f.read()
+            m = _re.search(r'<script id="report-data" type="application/json">(.*?)</script>', content, _re.S)
+            if m:
+                d = json.loads(m.group(1))
+                print_console_table(d.get("metadata", {}).get("module", "Report"), d.get("columns", []), d.get("results", []))
+            else:
+                print(f"{Y}[!] Legacy HTML report (open in browser via Option 1 to view).{RESET}")
+
+def main():
+    menu = {
+        "1": ("IP & Domain Tracker", module_ip_tracker),
+        "2": ("Show Your IP & Network Interfaces", module_my_ip),
+        "3": ("Phone Number Tracker", module_phone_tracker),
+        "4": ("Username Tracker", module_username_tracker),
+        "5": ("Wi-Fi Network Scanner", module_wifi_scanner),
+        "6": ("Bluetooth Device Prober", module_bluetooth_scanner),
+        "7": ("Local Network Device Scanner", module_lan_scanner),
+        "8": ("Nmap Subnet & Service Mapper", module_nmap_mapper),
+        "9": ("DNS Dig Reconnaissance Module", module_dns_recon),
+        "10": ("Web Infrastructure & Header Auditor", module_web_audit),
+        "11": ("Live Report Trail Log Monitor", module_report_monitor),
+    }
+    while True:
+        clear_screen()
+        print(BANNER)
+        for k, (label, _) in menu.items():
+            print(f"  {C}[{k:>2}]{RESET} {label}")
+        print(f"  {R}[ 0]{RESET} Exit\n")
+        ch = input(f"{C}GhostTracking > {RESET}").strip()
+        if ch == "0":
+            print(f"{G}[+] Exiting GhostTracking-.{RESET}")
+            break
+        elif ch in menu:
+            try:
+                menu[ch][1]()
+            except KeyboardInterrupt:
+                print(f"\n{Y}[!] Interrupted.{RESET}")
+            pause()
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)

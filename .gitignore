@@ -1,13 +1,6 @@
-# Ignore local OSINT scan reports
-reports/
-
-# Ignore compiled binaries and build artifacts
-dist/
-build/
-*.spec
-
-# Ignore Python cache
-__pycache__/
-*.pyc
-reports/
 venv/
+build/
+dist/
+__pycache__/
+*.spec
+reports/
