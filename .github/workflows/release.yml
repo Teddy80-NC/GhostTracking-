@@ -1,1 +1,60 @@
+name: Build Cross-Platform Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact_name: GhostTR-linux-x86_64
+            bin_path: dist/GhostTR
+          - os: windows-latest
+            artifact_name: GhostTR-windows-x86_64.exe
+            bin_path: dist/GhostTR.exe
+          - os: macos-latest
+            artifact_name: GhostTR-macos-arm64
+            bin_path: dist/GhostTR
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests phonenumbers pyinstaller
+
+      - name: Build Standalone Binary
+        run: |
+          pyinstaller --onefile --clean --name GhostTR \
+            --hidden-import=report_engine \
+            --hidden-import=username_osint \
+            --hidden-import=phonenumbers \
+            --hidden-import=requests \
+            --collect-data=phonenumbers \
+            GhostTR.py
+
+      - name: Package & Generate Checksum
+        shell: bash
+        run: |
+          cp "${{ matrix.bin_path }}" "${{ matrix.artifact_name }}"
+          sha256sum "${{ matrix.artifact_name }}" > "${{ matrix.artifact_name }}.sha256"
+
+      - name: Upload to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ${{ matrix.artifact_name }}
+            ${{ matrix.artifact_name }}.sha256
 
