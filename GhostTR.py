@@ -533,7 +533,7 @@ def run_cli():
     from unittest.mock import patch
 
     parser = argparse.ArgumentParser(
-        prog="GhostTR",
+        prog="GhostTracking",
         description="GhostTracking- // OSINT & Network Reconnaissance Suite (Code by Taidor Lam | Original by HunxByts)",
     )
     parser.add_argument("--ip", metavar="TARGET", help="Run Option 1: IP & Domain Geolocation Tracker")

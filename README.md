@@ -6,9 +6,9 @@ A customized fork of **HunxByts/GhostTrack** featuring pre-built **v2.2.0** bina
 
 ```bash
 # View CLI flags & single-command usage
-./GhostTR --help
-./GhostTR --ip 8.8.8.8
-./GhostTR --user pal
+GhostTracking --help
+GhostTracking --ip 8.8.8.8
+GhostTracking --user pal
 ```
 
 ## 🛠️ Run from Source & Prerequisites
