@@ -428,29 +428,51 @@ def module_nmap_mapper():
 
 def module_dns_recon():
     if not shutil.which("dig"):
-        print(f"{R}[!] 'dig' not found. Run: sudo apt install dnsutils{RESET}")
+        print(f"{R}[!] 'dig' is not installed (install dnsutils).{RESET}")
         return
-    domain = input(f"\n{C}[?] Enter target domain (e.g., example.com): {RESET}").strip()
-    if not domain:
+    target = input(f"\n{C}[?] Enter target domain or IP (e.g., example.com): {RESET}").strip()
+    if not target:
         return
+    target = re.sub(r"^https?://", "", target).split("/")[0]
+    print(f"{B}[*] Querying DNS records for {target}...{RESET}")
+
+    is_ip = bool(re.match(r"^\d{1,3}(\.\d{1,3}){3}$", target))
+    queries = [("PTR (Reverse)", target, ["-x", target])] if is_ip else [
+        ("A", target, [target, "A"]),
+        ("AAAA", target, [target, "AAAA"]),
+        ("MX", target, [target, "MX"]),
+        ("NS", target, [target, "NS"]),
+        ("TXT", target, [target, "TXT"]),
+        ("CNAME", target, [target, "CNAME"]),
+        ("SOA", target, [target, "SOA"]),
+        ("DMARC (TXT)", f"_dmarc.{target}", [f"_dmarc.{target}", "TXT"]),
+    ]
+
+    # Test if default resolver works over IPv4; otherwise fall back to 8.8.8.8
+    resolver_flags = ["-4", "+short", "+time=3", "+tries=1"]
+    probe = subprocess.run(["dig"] + resolver_flags + ["example.com", "A"], capture_output=True, text=True, timeout=5)
+    if probe.returncode != 0 or "communications error" in probe.stdout:
+        resolver_flags = ["-4", "@8.8.8.8", "+short", "+time=3", "+tries=1"]
+
     rows = []
-    print(f"{B}[*] Querying DNS records & DMARC for {domain}...{RESET}")
-    for rtype in ["A", "AAAA", "MX", "NS", "TXT", "CNAME", "SOA"]:
+    for rtype, qname, qargs in queries:
         try:
-            out = subprocess.check_output(["dig", "+short", domain, rtype], text=True, stderr=subprocess.DEVNULL).strip()
-            for line in out.splitlines():
-                if line.strip(): rows.append({"Record Type": rtype, "Query": domain, "Value": line.strip()})
-        except Exception:
-            pass
-    try:
-        out = subprocess.check_output(["dig", "+short", f"_dmarc.{domain}", "TXT"], text=True, stderr=subprocess.DEVNULL).strip()
-        for line in out.splitlines():
-            if line.strip(): rows.append({"Record Type": "DMARC (TXT)", "Query": f"_dmarc.{domain}", "Value": line.strip()})
-    except Exception:
-        pass
+            proc = subprocess.run(["dig"] + resolver_flags + qargs, capture_output=True, text=True, timeout=6)
+            lines = [
+                l.strip() for l in proc.stdout.splitlines()
+                if l.strip() and not l.strip().startswith(";;")
+            ]
+            if lines:
+                for val in lines:
+                    rows.append({"Record Type": rtype, "Query": qname, "Value": val})
+            else:
+                rows.append({"Record Type": rtype, "Query": qname, "Value": "No record"})
+        except Exception as e:
+            rows.append({"Record Type": rtype, "Query": qname, "Value": f"Error: {e}"})
+
     cols = ["Record Type", "Query", "Value"]
-    print_console_table(f"DNS Reconnaissance: {domain}", cols, rows)
-    save_report("dns_recon", "DNS & Email Security Record Audit", domain, cols, rows)
+    print_console_table(f"DNS Reconnaissance: {target}", cols, rows)
+    save_report("dns_recon", "DNS & DMARC Reconnaissance", target, cols, rows)
 
 def module_web_audit():
     target = input(f"\n{C}[?] Enter target URL (e.g., https://example.com): {RESET}").strip()
