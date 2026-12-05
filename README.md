@@ -5,7 +5,7 @@ A customized fork of HunxByts/GhostTrack for OSINT, network reconnaissance, and 
 ## 🚀 Quick Install
 
 ```bash
-git clone https://github.com
+git clone https://github.com/Teddy80-NC/GhostTracking-
 cd GhostTracking-
 python3 -m venv venv
 ./venv/bin/pip install -r requirements.txt
