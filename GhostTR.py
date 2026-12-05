@@ -576,7 +576,7 @@ def run_cli():
     elif args.web:
         with _feed([args.web, "y" if args.yes else "n"]): module_web_audit()
     else:
-        run_cli()
+        main()
 
 if __name__ == "__main__":
     try:

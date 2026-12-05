@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from datetime import datetime
 
-REPORTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports")
+REPORTS_DIR = os.path.expanduser("~/GhostTrack/reports")
 os.makedirs(REPORTS_DIR, exist_ok=True)
 
 def _sanitize_ps1(val):
