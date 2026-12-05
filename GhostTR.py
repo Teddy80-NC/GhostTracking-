@@ -595,7 +595,7 @@ def main():
         for k, (label, _) in menu.items():
             print(f"  {C}[{k:>2}]{RESET} {label}")
         print(f"  {R}[ 0]{RESET} Exit\n")
-        ch = input(f"{C}@Ghost~# {RESET}").strip()
+        ch = input(f"{C}GhostTracking > {RESET}").strip()
         if ch == "0":
             print(f"{G}[+] Exiting GhostTracking-.{RESET}")
             break
