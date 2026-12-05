@@ -68,12 +68,12 @@ def module_ip_tracker():
             msg = data.get("message", "Unknown error")
             if msg == "private range":
                 try:
-                    rev_host = socket.gethostbyaddr(ip_addr)[0]
+                    rev_host = socket.gethostbyaddr(data.get("query", target))[0]
                 except Exception:
                     rev_host = "N/A"
                 rows = [
                     {"Field": "Query Target", "Value": target},
-                    {"Field": "Resolved IP", "Value": ip_addr},
+                    {"Field": "Resolved IP", "Value": data.get("query", target)},
                     {"Field": "Network Scope", "Value": "Private / RFC-1918 Lab Range"},
                     {"Field": "Reverse Hostname", "Value": rev_host},
                     {"Field": "Public ASN / Geo", "Value": "N/A (Internal / Non-Routable Subnet)"},
@@ -361,16 +361,16 @@ def module_lan_scanner():
         st = host.find("status")
         if st is not None and st.attrib.get("state") != "up":
             continue
-        ip_addr, mac_addr, vendor, hostname = "N/A", "N/A", "Unknown", "N/A"
+        data.get("query", target), mac_addr, vendor, hostname = "N/A", "N/A", "Unknown", "N/A"
         for addr in host.findall("address"):
-            if addr.attrib.get("addrtype") == "ipv4": ip_addr = addr.attrib.get("addr", "N/A")
+            if addr.attrib.get("addrtype") == "ipv4": data.get("query", target) = addr.attrib.get("addr", "N/A")
             elif addr.attrib.get("addrtype") == "mac":
                 mac_addr = addr.attrib.get("addr", "N/A")
                 vendor = addr.attrib.get("vendor", "Unknown")
         hns = host.find("hostnames")
         if hns is not None and hns.find("hostname") is not None:
             hostname = hns.find("hostname").attrib.get("name", "N/A")
-        rows.append({"IP Address": ip_addr, "Hostname": hostname, "MAC Address": mac_addr, "Vendor": vendor})
+        rows.append({"IP Address": data.get("query", target), "Hostname": hostname, "MAC Address": mac_addr, "Vendor": vendor})
     cols = ["IP Address", "Hostname", "MAC Address", "Vendor"]
     print_console_table(f"Active LAN Hosts ({subnet})", cols, rows)
     save_report("lan_host_discovery", "Local Network Host Discovery", subnet, cols, rows)
