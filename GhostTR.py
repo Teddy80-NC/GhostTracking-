@@ -527,8 +527,59 @@ def main():
                 print(f"\n{Y}[!] Interrupted.{RESET}")
             pause()
 
+
+def run_cli():
+    import argparse
+    from unittest.mock import patch
+
+    parser = argparse.ArgumentParser(
+        prog="GhostTR",
+        description="GhostTracking- // OSINT & Network Reconnaissance Suite (Code by Taidor Lam | Original by HunxByts)",
+    )
+    parser.add_argument("--ip", metavar="TARGET", help="Run Option 1: IP & Domain Geolocation Tracker")
+    parser.add_argument("--my-ip", action="store_true", help="Run Option 2: Show Local & Public Network Profile")
+    parser.add_argument("--phone", metavar="NUMBER", help="Run Option 3: Phone Number Metadata Lookup (e.g. +972501234567)")
+    parser.add_argument("--user", metavar="QUERY", help="Run Option 4: 24-Platform Username & Full-Name OSINT")
+    parser.add_argument("--wifi", action="store_true", help="Run Option 5: Nearby Wi-Fi Network Scanner")
+    parser.add_argument("--bt", action="store_true", help="Run Option 6: Nearby Bluetooth Device Prober")
+    parser.add_argument("--lan", metavar="CIDR", help="Run Option 7: Local Network Host Sweep (e.g. 192.168.1.0/24)")
+    parser.add_argument("--nmap", metavar="TARGET", help="Run Option 8: Nmap Service Mapper")
+    parser.add_argument("--profile", choices=["1", "2", "3"], default="1", help="Nmap profile for --nmap (1=Fast, 2=Service, 3=Full)")
+    parser.add_argument("--dns", metavar="DOMAIN", help="Run Option 9: DNS & DMARC Dig Reconnaissance")
+    parser.add_argument("--web", metavar="URL", help="Run Option 10: Web Infrastructure & Security Header Audit")
+    parser.add_argument("-y", "--yes", action="store_true", help="Auto-confirm authorization prompt for active scans")
+
+    args = parser.parse_args()
+
+    def _feed(answers):
+        it = iter(answers)
+        return patch("builtins.input", side_effect=lambda *a, **kw: next(it, ""))
+
+    if args.ip:
+        with _feed([args.ip]): module_ip_tracker()
+    elif args.my_ip:
+        module_my_ip()
+    elif args.phone:
+        with _feed([args.phone]): module_phone_tracker()
+    elif args.user:
+        with _feed([args.user]): module_username_tracker()
+    elif args.wifi:
+        module_wifi_scanner()
+    elif args.bt:
+        module_bluetooth_scanner()
+    elif args.lan:
+        with _feed([args.lan, "y" if args.yes else "n"]): module_lan_scanner()
+    elif args.nmap:
+        with _feed([args.nmap, "y" if args.yes else "n", args.profile]): module_nmap_mapper()
+    elif args.dns:
+        with _feed([args.dns]): module_dns_recon()
+    elif args.web:
+        with _feed([args.web, "y" if args.yes else "n"]): module_web_audit()
+    else:
+        run_cli()
+
 if __name__ == "__main__":
     try:
-        main()
+        run_cli()
     except KeyboardInterrupt:
         sys.exit(0)
