@@ -104,3 +104,42 @@ def export_html_to_pdf(html_path, pdf_path=None):
         return pdf_path
     except Exception:
         raise RuntimeError("Install wkhtmltopdf (sudo apt install wkhtmltopdf) or weasyprint (./venv/bin/pip install weasyprint)")
+
+def merge_all_reports_to_pdf(pdf_dest=None):
+    import glob, re
+    files = sorted(glob.glob(os.path.join(REPORTS_DIR, "20*.html")))
+    if not files:
+        raise RuntimeError("No individual reports found to merge.")
+
+    ts_file = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts_human = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    master_html = os.path.join(REPORTS_DIR, f"MASTER_REPORT_{ts_file}.html")
+    master_pdf = pdf_dest or os.path.join(REPORTS_DIR, f"MASTER_REPORT_{ts_file}.pdf")
+
+    blocks = []
+    for fpath in files:
+        content = open(fpath, "r", encoding="utf-8").read()
+        m = re.search(r'<script id="report-data" type="application/json">(.*?)</script>', content, re.S)
+        if not m:
+            continue
+        d = json.loads(m.group(1))
+        meta = d.get("metadata", {})
+        secs = d.get("sections", [{"title": meta.get("module", "Report"), "columns": d.get("columns", []), "rows": d.get("results", [])}])
+        blocks.append(f'<div style="border-top:2px solid #38bdf8;margin-top:28px;padding-top:14px;">'
+                      f'<h2>{html.escape(str(meta.get("module", os.path.basename(fpath))))}</h2>'
+                      f'<p><b>Target:</b> {html.escape(str(meta.get("target", "N/A")))} | <b>Timestamp:</b> {html.escape(str(meta.get("timestamp", "")))}</p>')
+        for sec in secs:
+            ths = "".join(f"<th>{html.escape(str(c))}</th>" for c in sec["columns"])
+            trs = "".join("<tr>" + "".join(f"<td>{html.escape(str(r.get(c, '')))}</td>" for c in sec["columns"]) + "</tr>" for r in sec["rows"])
+            blocks.append(f"<h3>{html.escape(sec['title'])}</h3><table><thead><tr>{ths}</tr></thead><tbody>{trs}</tbody></table>")
+        blocks.append("</div>")
+
+    doc = f"""<!DOCTYPE html><html><head><meta charset="UTF-8"><title>GhostTracking- Master Report</title>
+<style>body{{font-family:sans-serif;background:#0b0f19;color:#f3f4f6;padding:24px}}h1,h2,h3{{color:#38bdf8}}table{{width:100%;border-collapse:collapse;margin-bottom:18px;background:#111827;font-size:0.85rem}}th,td{{padding:8px;border:1px solid #1f2937;text-align:left}}footer{{color:#9ca3af;margin-top:24px}}</style>
+</head><body><h1>GhostTracking- // Master Consolidated Report</h1><p><b>Generated:</b> {ts_human} | <b>Total Reports Merged:</b> {len(files)} | <b>Code by Taidor Lam</b></p>
+{''.join(blocks)}<footer>Code by Taidor Lam &bull; Original OSINT framework by HunxByts</footer></body></html>"""
+
+    with open(master_html, "w", encoding="utf-8") as mf:
+        mf.write(doc)
+    out_pdf = export_html_to_pdf(master_html, master_pdf)
+    return master_html, out_pdf
