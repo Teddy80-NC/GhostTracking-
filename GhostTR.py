@@ -499,61 +499,76 @@ def module_web_audit():
     save_report("web_header_audit", "Web Infrastructure & Security Header Audit", target, cols, rows)
 
 def module_report_monitor():
-    import re as _re
-    while True:
-        os.makedirs(REPORTS_DIR, exist_ok=True)
-        html_files = sorted([f for f in os.listdir(REPORTS_DIR) if f.endswith(".html")], reverse=True)
-        print(f"\n{C}=== Saved Reconnaissance Reports ({REPORTS_DIR}) ==={RESET}")
-        if not html_files:
-            print(f"{Y}[!] No HTML reports generated yet.{RESET}")
-            return
-        for idx, hf in enumerate(html_files[:15], 1):
-            print(f"  {C}[{idx:>2}]{RESET} {hf}")
-        print(f"  {C}[ 0]{RESET} Return to Main Menu")
+    import glob
+    files = sorted(glob.glob(os.path.join(REPORTS_DIR, "*.html")), reverse=True)
+    print(f"\n{C}=== Saved Reconnaissance Reports ({REPORTS_DIR}) ==={RESET}")
+    if not files:
+        print(f"{Y}[!] No reports found yet.{RESET}")
+        return
+    for idx, fp in enumerate(files, 1):
+        print(f"  {W}[{idx:2d}]{RESET} {os.path.basename(fp)}")
+    print(f"  {G}[ A]{RESET} Merge ALL Reports into One Master HTML & Export to PDF")
+    print(f"  {Y}[ 0]{RESET} Return to Main Menu")
 
-        choice = input(f"\n{C}[?] Select report number (or 0): {RESET}").strip()
-        if choice == "0" or not choice:
-            return
-        if not choice.isdigit() or not (1 <= int(choice) <= len(html_files[:15])):
-            continue
+    sel = input(f"\n{C}[?] Select report number, 'A' to merge all to PDF, or 0: {RESET}").strip()
+    if sel == "0" or not sel:
+        return
+    if sel.upper() == "A":
+        from report_engine import merge_all_reports_to_pdf
+        default_pdf = os.path.join(os.path.expanduser("~/Desktop"), "GhostTracking_Master_Report.pdf")
+        if not os.path.isdir(os.path.expanduser("~/Desktop")):
+            default_pdf = os.path.join(REPORTS_DIR, "GhostTracking_Master_Report.pdf")
+        dest = input(f"{C}[?] Save Master PDF path [Enter for {default_pdf}]: {RESET}").strip()
+        target_pdf = os.path.expanduser(dest) if dest else default_pdf
+        if not os.path.isdir(target_pdf) and not target_pdf.lower().endswith(".pdf"):
+            target_pdf += ".pdf"
+        try:
+            m_html, m_pdf = merge_all_reports_to_pdf(target_pdf)
+            print(f"{G}[+] Master HTML saved:{RESET} file://{m_html}")
+            print(f"{G}[+] Master PDF saved :{RESET} file://{m_pdf}")
+        except Exception as e:
+            print(f"{R}[!] Master merge/PDF failed: {e}{RESET}")
+        return
 
-        selected_file = html_files[int(choice) - 1]
-        html_path = os.path.join(REPORTS_DIR, selected_file)
-        base_name = os.path.splitext(selected_file)[0]
+    if not sel.isdigit() or not (1 <= int(sel) <= len(files)):
+        print(f"{R}[!] Invalid selection.{RESET}")
+        return
 
-        print(f"\n{W}Selected: {selected_file}{RESET}")
-        print(f"  {C}[1]{RESET} Open HTML Report in Browser")
-        print(f"  {C}[2]{RESET} Save / Export as PDF to Local PC")
-        print(f"  {C}[3]{RESET} Print Report Table in Terminal")
-        act = input(f"{C}[?] Choose action [1-3]: {RESET}").strip()
+    html_path = files[int(sel) - 1]
+    base_name = os.path.splitext(os.path.basename(html_path))[0]
+    print(f"\n{W}Selected:{RESET} {os.path.basename(html_path)}")
+    print(f"  {C}[1]{RESET} Open in Browser")
+    print(f"  {C}[2]{RESET} Export to PDF")
+    print(f"  {C}[3]{RESET} View in Terminal")
+    act = input(f"{C}[?] Action [1-3]: {RESET}").strip()
 
-        if act == "1":
-            print(f"{G}[+] Opening {html_path} in browser...{RESET}")
-            webbrowser.open(f"file://{html_path}")
-        elif act == "2":
-            default_pdf = os.path.join(os.path.expanduser("~/Desktop"), f"{base_name}.pdf")
-            if not os.path.isdir(os.path.expanduser("~/Desktop")):
-                default_pdf = os.path.join(REPORTS_DIR, f"{base_name}.pdf")
-            custom_dest = input(f"{C}[?] Save PDF path [Enter for {default_pdf}]: {RESET}").strip()
-            target_pdf = os.path.expanduser(custom_dest) if custom_dest else default_pdf
-            if not os.path.isdir(target_pdf) and not target_pdf.lower().endswith(".pdf"): target_pdf += ".pdf"
-            if os.path.isdir(target_pdf):
-                target_pdf = os.path.join(target_pdf, f"{base_name}.pdf")
-            try:
-                out_pdf = export_html_to_pdf(html_path, target_pdf)
-                print(f"{G}[+] PDF successfully saved to:{RESET} {out_pdf}")
-            except Exception as e:
-                print(f"{R}[!] PDF export failed: {e}{RESET}")
-        elif act == "3":
-            with open(html_path, "r", encoding="utf-8") as f:
-                content = f.read()
-            m = _re.search(r'<script id="report-data" type="application/json">(.*?)</script>', content, _re.S)
-            if m:
-                d = json.loads(m.group(1))
-                for sec in d.get("sections", [{"title": d.get("metadata", {}).get("module", "Report"), "columns": d.get("columns", []), "rows": d.get("results", [])}]):
-                    print_console_table(sec["title"], sec["columns"], sec["rows"])
-            else:
-                print(f"{Y}[!] Legacy HTML report (open in browser via Option 1 to view).{RESET}")
+    if act == "1":
+        import webbrowser
+        webbrowser.open(f"file://{html_path}")
+    elif act == "2":
+        default_pdf = os.path.join(os.path.expanduser("~/Desktop"), f"{base_name}.pdf")
+        if not os.path.isdir(os.path.expanduser("~/Desktop")):
+            default_pdf = os.path.join(REPORTS_DIR, f"{base_name}.pdf")
+        dest = input(f"{C}[?] Save PDF path [Enter for {default_pdf}]: {RESET}").strip()
+        target_pdf = os.path.expanduser(dest) if dest else default_pdf
+        if os.path.isdir(target_pdf):
+            target_pdf = os.path.join(target_pdf, f"{base_name}.pdf")
+        elif not target_pdf.lower().endswith(".pdf"):
+            target_pdf += ".pdf"
+        try:
+            out_pdf = export_html_to_pdf(html_path, target_pdf)
+            print(f"{G}[+] PDF saved:{RESET} file://{out_pdf}")
+        except Exception as e:
+            print(f"{R}[!] PDF export failed: {e}{RESET}")
+    elif act == "3":
+        content = open(html_path, "r", encoding="utf-8").read()
+        m = re.search(r'<script id="report-data" type="application/json">(.*?)</script>', content, re.S)
+        if m:
+            d = json.loads(m.group(1))
+            for sec in d.get("sections", [{"title": d.get("metadata", {}).get("module", "Report"), "columns": d.get("columns", []), "rows": d.get("results", [])}]):
+                print_console_table(sec["title"], sec["columns"], sec["rows"])
+        else:
+            print(f"{Y}[!] Legacy HTML report (open via Option 1).{RESET}")
 
 def main():
     menu = {
