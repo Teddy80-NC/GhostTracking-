@@ -543,8 +543,12 @@ def module_report_monitor():
     act = input(f"{C}[?] Action [1-3]: {RESET}").strip()
 
     if act == "1":
-        import webbrowser
-        webbrowser.open(f"file://{html_path}")
+        opener = "xdg-open" if shutil.which("xdg-open") else ("open" if shutil.which("open") else None)
+        if opener:
+            subprocess.Popen([opener, f"file://{html_path}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            import webbrowser
+            webbrowser.open(f"file://{html_path}")
     elif act == "2":
         default_pdf = os.path.join(os.path.expanduser("~/Desktop"), f"{base_name}.pdf")
         if not os.path.isdir(os.path.expanduser("~/Desktop")):
