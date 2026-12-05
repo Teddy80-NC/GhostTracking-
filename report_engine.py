@@ -90,7 +90,7 @@ def save_report(module_slug, title, target, columns, rows, extra_sections=None):
 
     with open(html_path, "w", encoding="utf-8") as hf:
         hf.write(doc)
-    print(f"\033[1;32m[+] Reports saved (Code by Taidor Lam):\033[0m\n    HTML: {html_path}\n    JSON: {json_path}\n    PS1 : {ps1_path}\n")
+    print(f"\033[1;32m[+] Reports saved (Code by Taidor Lam):\033[0m\n    HTML: file://{html_path}\n    JSON: file://{json_path}\n    PS1 : file://{ps1_path}\n")
     return {"html": html_path, "json": json_path, "ps1": ps1_path}
 
 def export_html_to_pdf(html_path, pdf_path=None):

@@ -327,6 +327,8 @@ def module_lan_scanner():
         print(f"{R}[!] 'nmap' not installed.{RESET}")
         return
     subnet = input(f"\n{C}[?] Enter local subnet CIDR (e.g., 192.168.1.0/24): {RESET}").strip()
+    if subnet and "/" not in subnet:
+        subnet += "/24"
     if not subnet or not confirm_authorization(subnet):
         return
     print(f"{B}[*] Running host discovery sweep on {subnet}...{RESET}")
@@ -357,37 +359,68 @@ def module_lan_scanner():
 
 def module_nmap_mapper():
     if not shutil.which("nmap"):
-        print(f"{R}[!] 'nmap' not installed.{RESET}")
+        print(f"{R}[!] 'nmap' is not installed on this system.{RESET}")
         return
     target = input(f"\n{C}[?] Enter target IP, hostname, or CIDR: {RESET}").strip()
-    if not target or not confirm_authorization(target):
+    if not target:
         return
-    print(f"  {C}[1]{RESET} Fast Top-100 Ports (-F)\n  {C}[2]{RESET} Service Enumeration (-sV --top-ports 100)\n  {C}[3]{RESET} Full 1000-Port TCP Audit (-sT -sV)")
-    choice = input(f"{C}[?] Profile [1-3]: {RESET}").strip()
-    if choice == "2": cmd, pname = ["nmap", "-sV", "--top-ports", "100", "-oX", "-", target], "Service Enumeration"
-    elif choice == "3": cmd, pname = ["nmap", "-sT", "-sV", "-oX", "-", target], "Full TCP Audit"
-    else: cmd, pname = ["nmap", "-F", "-oX", "-", target], "Fast Top-100 Discovery"
-    print(f"{B}[*] Executing Nmap ({pname}) on {target}...{RESET}")
-    try:
-        root = ET.fromstring(subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL))
-    except Exception as e:
-        print(f"{R}[!] Nmap failed: {e}{RESET}")
+    if not _confirm_authorized_scan(target):
+        print(f"{Y}[!] Scan aborted.{RESET}")
         return
+
+    profiles = {
+        "1": ("Fast Top-100 Ports (-F)", ["-F"]),
+        "2": ("Service & Version Enumeration (-sV --top-ports 100)", ["-sV", "--top-ports", "100"]),
+        "3": ("Full 1000-Port TCP Audit (-sT -sV)", ["-sT", "-sV"]),
+        "4": ("Aggressive OS, Version, Script & Traceroute (-A -T4)", ["-A", "-T4"]),
+        "5": ("Default NSE Vulnerability & Info Scripts (-sC -sV)", ["-sC", "-sV"]),
+        "6": ("All 65,535 TCP Ports Full Sweep (-p- -T4)", ["-p-", "-T4"]),
+        "7": ("Top-50 UDP Services Scan (-sU --top-ports 50)", ["-sU", "--top-ports", "50"]),
+        "8": ("Firewall / Ping-Skip Stealth Audit (-Pn -sV --top-ports 200)", ["-Pn", "-sV", "--top-ports", "200"]),
+    }
+
+    print(f"\n{W}Select Nmap Scan Profile:{RESET}")
+    for k, (desc, _) in profiles.items():
+        print(f"  {C}[{k}]{RESET} {desc}")
+    print(f"  {C}[9]{RESET} Custom Nmap Flags (enter your own flags)")
+
+    p_choice = input(f"\n{C}[?] Profile [1-9]: {RESET}").strip() or "1"
+    if p_choice == "9":
+        raw_flags = input(f"{C}[?] Enter custom Nmap flags (e.g., -sV --script vuln -p 80,443): {RESET}").strip()
+        flags = raw_flags.split() if raw_flags else ["-F"]
+        label = f"Custom ({' '.join(flags)})"
+    else:
+        label, flags = profiles.get(p_choice, profiles["1"])
+
+    cmd = ["nmap", "-oG", "-"] + flags + [target]
+    print(f"{B}[*] Executing: {' '.join(cmd)} ...{RESET}")
     rows = []
-    for host in root.findall("host"):
-        ip_addr = host.find("address").attrib.get("addr", target) if host.find("address") is not None else target
-        ports = host.find("ports")
-        if ports is None: continue
-        for port in ports.findall("port"):
-            st = port.find("state")
-            if st is None or st.attrib.get("state") != "open": continue
-            svc = port.find("service")
-            sname = svc.attrib.get("name", "unknown") if svc is not None else "unknown"
-            banner = f"{svc.attrib.get('product', '')} {svc.attrib.get('version', '')}".strip() if svc is not None else ""
-            rows.append({"Host": ip_addr, "Port": f"{port.attrib.get('portid')}/{port.attrib.get('protocol')}", "State": "open", "Service": sname, "Version / Banner": banner or "N/A"})
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        for line in proc.stdout.splitlines():
+            if "Ports:" not in line:
+                continue
+            host_part, ports_part = line.split("Ports:", 1)
+            ip_match = re.search(r"Host:\s+(\S+)", host_part)
+            host_ip = ip_match.group(1) if ip_match else target
+            for entry in ports_part.split(","):
+                parts = entry.strip().split("/")
+                if len(parts) >= 5 and parts[1] == "open":
+                    rows.append({
+                        "Host": host_ip,
+                        "Port": f"{parts[0]}/{parts[2]}",
+                        "State": parts[1],
+                        "Service": parts[4] or "unknown",
+                        "Version / Banner": parts[6] if len(parts) > 6 and parts[6] else "-",
+                    })
+    except subprocess.TimeoutExpired:
+        print(f"{R}[!] Nmap scan timed out after 300s.{RESET}")
+    except Exception as e:
+        print(f"{R}[!] Nmap execution error: {e}{RESET}")
+
     cols = ["Host", "Port", "State", "Service", "Version / Banner"]
-    print_console_table(f"Nmap Results: {target}", cols, rows)
-    save_report("nmap_service_map", f"Nmap {pname}", target, cols, rows)
+    print_console_table(f"Nmap Audit [{label}]: {target}", cols, rows)
+    save_report("nmap_service_map", f"Nmap Audit ({label})", target, cols, rows)
 
 def module_dns_recon():
     if not shutil.which("dig"):
@@ -544,7 +577,7 @@ def run_cli():
     parser.add_argument("--bt", action="store_true", help="Run Option 6: Nearby Bluetooth Device Prober")
     parser.add_argument("--lan", metavar="CIDR", help="Run Option 7: Local Network Host Sweep (e.g. 192.168.1.0/24)")
     parser.add_argument("--nmap", metavar="TARGET", help="Run Option 8: Nmap Service Mapper")
-    parser.add_argument("--profile", choices=["1", "2", "3"], default="1", help="Nmap profile for --nmap (1=Fast, 2=Service, 3=Full)")
+    parser.add_argument("--profile", choices=["1", "2", "3", "4", "5", "6", "7", "8"], default="1", help="Nmap profile [1-8] for --nmap")
     parser.add_argument("--dns", metavar="DOMAIN", help="Run Option 9: DNS & DMARC Dig Reconnaissance")
     parser.add_argument("--web", metavar="URL", help="Run Option 10: Web Infrastructure & Security Header Audit")
     parser.add_argument("-y", "--yes", action="store_true", help="Auto-confirm authorization prompt for active scans")
