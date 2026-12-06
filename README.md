@@ -24,3 +24,5 @@ python3 -m venv venv
 ## 📌 Features & Credits
 * **11 Integrated Modules:** Includes IP/Domain tracking, 24-platform username OSINT, Wi-Fi/Bluetooth scanning, Nmap mapping, and security auditing.
 * **Original Framework:** Created by **HunxByts**, modified by **Taidor Lam**.
+
+- **Legal & Attribution:** See [DISCLAIMER.md](DISCLAIMER.md) for responsible-use and fork attribution terms.
