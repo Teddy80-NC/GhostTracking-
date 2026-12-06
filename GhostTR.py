@@ -85,7 +85,7 @@ def module_ip_tracker():
                 print(f"{R}[!] API Error: {msg}{RESET}")
             return
         lat, lon = data.get("lat"), data.get("lon")
-        maps_url = f"https://https://google.com/{lat},{lon}" if lat and lon else "N/A"
+        maps_url = f"https://google.com/{lat},{lon}" if lat and lon else "N/A"
         fields = [
             ("Input Target", target), ("Resolved IP", resolved_ip), ("Reverse DNS (PTR)", ptr_record),
             ("Country", f"{data.get('country')} ({data.get('countryCode')})"),
